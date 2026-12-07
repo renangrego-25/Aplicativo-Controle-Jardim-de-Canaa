@@ -1,5 +1,6 @@
 
-import { salvarPedido, listarPedidos, atualizarStatusPedido } from './db.js';
+import { salvarPedido, listarPedidos, atualizarStatusPedido, excluirPedido } from './db.js';
+
 
 const CAMPOS = {
   cliente: 'nome-cliente', telefone: 'telefone', cep: 'cep', endereco: 'endereco',
@@ -29,9 +30,91 @@ function linha(rotulo, valor) {
   return el('p', 'pedido__linha', `${rotulo} ${valor}`);
 }
 
+/* ---------- janelinha: atualizar status / excluir ---------- */
+let pedidoAtual = null;        // pedido que está aberto na janelinha
+let timerExcluir = null;
+
+const modal = el('div', 'pedido-modal');
+modal.setAttribute('role', 'dialog');
+modal.setAttribute('aria-modal', 'true');
+
+const caixa = el('div', 'pedido-modal__caixa');
+const resumo = el('p', 'pedido-modal__resumo');
+
+const rotuloStatus = el('label', '', 'Status');
+rotuloStatus.htmlFor = 'pedido-modal-status';
+const seletorStatus = el('select');
+seletorStatus.id = 'pedido-modal-status';
+for (const [valor, texto] of Object.entries(STATUS)) {
+  const op = el('option', '', texto);
+  op.value = valor;
+  seletorStatus.append(op);
+}
+
+const btnSalvar = el('button', 'pedido-modal__salvar', 'Salvar status');
+const btnExcluir = el('button', 'pedido-modal__excluir', 'Excluir pedido');
+const btnFechar = el('button', 'pedido-modal__fechar', 'Fechar');
+[btnSalvar, btnExcluir, btnFechar].forEach((b) => { b.type = 'button'; });
+
+caixa.append(el('h2', 'pedido-modal__titulo', 'Atualizar pedido'), resumo,
+  rotuloStatus, seletorStatus, btnSalvar, btnExcluir, btnFechar);
+modal.append(caixa);
+document.body.append(modal);
+
+function resetarExcluir() {
+  clearTimeout(timerExcluir);
+  btnExcluir.textContent = 'Excluir pedido';
+  btnExcluir.classList.remove('confirmando');
+}
+
+function abrirDetalhe(p) {
+  pedidoAtual = p;
+  resumo.textContent = `${p.cliente} — ${p.produto}`;
+  seletorStatus.value = p.status;
+  resetarExcluir();
+  modal.classList.add('active');
+}
+
+function fecharDetalhe() {
+  resetarExcluir();
+  modal.classList.remove('active');
+  pedidoAtual = null;
+}
+
+btnFechar.addEventListener('click', fecharDetalhe);
+modal.addEventListener('click', (e) => { if (e.target === modal) fecharDetalhe(); });   // toque fora
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharDetalhe(); });
+
+btnSalvar.addEventListener('click', async () => {
+  if (!pedidoAtual) return;
+  const { id } = pedidoAtual;
+  await atualizarStatusPedido(id, seletorStatus.value);
+  fecharDetalhe();
+  await renderizar();
+});
+
+// Excluir pede confirmação: o 1º toque avisa, o 2º (em até 4 segundos) exclui
+btnExcluir.addEventListener('click', async () => {
+  if (!pedidoAtual) return;
+  if (!btnExcluir.classList.contains('confirmando')) {
+    btnExcluir.classList.add('confirmando');
+    btnExcluir.textContent = 'Toque de novo para excluir';
+    timerExcluir = setTimeout(resetarExcluir, 4000);
+    return;
+  }
+  const { id } = pedidoAtual;
+  await excluirPedido(id);
+  fecharDetalhe();
+  await renderizar();
+});
+
+/* ---------- card ---------- */
 function criarCard(p) {
   const card = el('article', 'pedido');
   card.dataset.id = p.id;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `Pedido de ${p.cliente}. Toque para atualizar ou excluir.`);
   card.classList.toggle('pedido--concluido', p.status === 'entregue');
 
   const info = el('div', 'pedido__info');
@@ -41,31 +124,19 @@ function criarCard(p) {
     linha('Quantidade:', p.quantidade),
     linha('Tipo:', TIPOS[p.tipo] || p.tipo),
     linha('Entrega:', p.endereco || '—'),
+    linha('Status:', STATUS[p.status] || p.status),
   );
-
-  
-  const rotuloStatus = el('label', 'pedido__status');
-  rotuloStatus.append('Status: ');
-  const select = el('select');
-  select.setAttribute('aria-label', 'Status do pedido');
-  for (const [valor, texto] of Object.entries(STATUS)) {
-    const op = el('option', '', texto);
-    op.value = valor;
-    select.append(op);
-  }
-  select.value = p.status;
-  select.addEventListener('change', async () => {
-    await atualizarStatusPedido(p.id, select.value);
-    card.classList.toggle('pedido--concluido', select.value === 'entregue');
-  });
-  rotuloStatus.append(select, el('span', 'img-slot img-slot--seta'));
-  info.append(rotuloStatus);
 
   // Check: só aparece quando o pedido está entregue (a imagem é sua)
   const check = el('span', 'pedido__check');
   check.append(el('span', 'img-slot img-slot--check'));
 
   card.append(info, check);
+
+  card.addEventListener('click', () => abrirDetalhe(p));
+  card.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrirDetalhe(p); }
+  });
   return card;
 }
 

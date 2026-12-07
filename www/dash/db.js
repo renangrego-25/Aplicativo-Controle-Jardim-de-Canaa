@@ -24,3 +24,7 @@ export async function listarPedidos() {
 export async function atualizarStatusPedido(id, status) {
   gravar(ler().map((p) => (p.id === id ? { ...p, status } : p)));
 }
+
+export async function excluirPedido(id) {
+  gravar(ler().filter((p) => p.id !== id));
+}
