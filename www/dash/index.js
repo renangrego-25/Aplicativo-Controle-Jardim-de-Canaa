@@ -1,3 +1,5 @@
+import './pedidos.js';
+
 const navBar = document.querySelectorAll('.navbar__item');
 
 const vendas = document.getElementById('vendas');
