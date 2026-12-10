@@ -1,4 +1,5 @@
 import './pedidos.js';
+import './caixa.js'
 
 const navBar = document.querySelectorAll('.navbar__item');
 
